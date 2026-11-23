@@ -713,9 +713,12 @@ impl HostAccess {
                     "-i".into(),
                     "-n".into(),
                     "-p".into(),
-                    // Setelah masuk mount namespace host, mulai shell di root
-                    // host, bukan di cwd container yang mungkin tidak terlihat.
-                    "--wd=/".into(),
+                    // Setelah masuk mount namespace host, root dan cwd proses
+                    // masih menunjuk root container yang tidak terlihat dari
+                    // namespace host, sehingga getcwd/pwd gagal. Pindahkan
+                    // keduanya ke root host.
+                    "--root=/proc/1/root".into(),
+                    "--wd=/proc/1/root".into(),
                     "--".into(),
                     "/bin/bash".into(),
                     "-l".into(),
