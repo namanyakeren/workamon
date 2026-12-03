@@ -82,8 +82,6 @@
     }
 
     var ws = null;
-    var retryTimer = null;
-    var keepaliveTimer = null;
     var socketSeq = 0;
 
     function setStatus(text, ok) {
@@ -113,29 +111,20 @@
         try { ws.close(); } catch (error) {}
         ws = null;
       }
-      if (retryTimer) {
-        window.clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-      if (keepaliveTimer) {
-        window.clearInterval(keepaliveTimer);
-        keepaliveTimer = null;
-      }
       setStatus(text.connecting, false);
       var scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
       ws = new WebSocket(scheme + '://' + window.location.host + '/ws/terminal');
       ws.binaryType = 'arraybuffer';
 
       ws.onopen = function () {
+        if (seq !== socketSeq) return;
         setStatus(text.connected, true);
         fitNow();
         send({ type: 'resize', cols: term.cols, rows: term.rows });
-        keepaliveTimer = window.setInterval(function () {
-          send({ type: 'keepalive' });
-        }, 20000);
         term.focus();
       };
       ws.onmessage = function (event) {
+        if (seq !== socketSeq) return;
         if (typeof event.data === 'string') {
           term.write(event.data);
         } else {
@@ -143,17 +132,13 @@
         }
       };
       ws.onerror = function () {
+        if (seq !== socketSeq) return;
         setStatus(text.error, false);
       };
       ws.onclose = function () {
         if (seq !== socketSeq) return;
-        if (keepaliveTimer) {
-          window.clearInterval(keepaliveTimer);
-          keepaliveTimer = null;
-        }
-        term.reset();
+        ws = null;
         setStatus(text.disconnected, false);
-        retryTimer = window.setTimeout(connect, 2500);
       };
     }
 
@@ -162,7 +147,9 @@
     });
     if (term.onBinary) {
       term.onBinary(function (data) {
-        send({ type: 'input', data: data });
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(Uint8Array.from(data, function (byte) { return byte.charCodeAt(0); }));
+        }
       });
     }
     term.onResize(function (size) {

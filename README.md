@@ -1,6 +1,6 @@
 # WORKA MON
 
-Versi 0.3.9. Panel server rumah untuk Raspberry Pi dan mesin Linux kecil. Satu
+Versi 0.3.10. Panel server rumah untuk Raspberry Pi dan mesin Linux kecil. Satu
 halaman untuk melihat CPU, RAM, penyimpanan host, container Docker, service
 systemd, paket terpasang, jaringan, dan Cloudflare Tunnel. Workamon juga bisa
 memasang aplikasi dari katalog paket Debian, mengelola service, dan membuka
@@ -32,8 +32,9 @@ terang sebagai default, dan tombol tema gelap di kanan atas (atau `Shift + D`).
   host melalui `nsenter`, tanpa perlu SSH. Environment terminal membangun
   `HOME`, `USER`, dan `PATH` dari user host sehingga tool user seperti
   `opencode` dapat digunakan. User dapat dipilih dengan `WORKAMON_TERMINAL_USER`.
-  Koneksi idle dijaga tetap hidup agar proxy tidak memulai ulang shell dan
-  mengulang prompt.
+  Server mengirim WebSocket ping setiap 20 detik untuk menjaga koneksi idle.
+  Jika koneksi terputus, output terakhir tetap terlihat. Tombol Reconnect
+  membuka sesi shell baru.
 - Monitoring jaringan live: interface, alamat IP, kecepatan RX/TX, total
   trafik, gateway default, DNS, grafik trafik, dan status Cloudflare Tunnel
   (`cloudflared`) baik sebagai service systemd maupun container Docker.

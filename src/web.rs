@@ -1312,8 +1312,17 @@ async fn terminal_session(mut socket: WebSocket, state: AppState) {
 
     info!(target: "workamon::terminal", "sesi terminal host dibuka");
     let (mut sender, mut receiver) = socket.split();
+    let mut heartbeat = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(20),
+        Duration::from_secs(20),
+    );
     loop {
         tokio::select! {
+            _ = heartbeat.tick() => {
+                if sender.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    break;
+                }
+            }
             data = out_rx.recv() => {
                 match data {
                     Some(data) => {
@@ -1355,7 +1364,10 @@ async fn terminal_session(mut socket: WebSocket, state: AppState) {
                     }
                     Some(Ok(Message::Close(_))) | None => break,
                     Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => {}
-                    Some(Err(_)) => break,
+                    Some(Err(error)) => {
+                        warn!(target: "workamon::terminal", "koneksi WebSocket terminal terputus: {error}");
+                        break;
+                    }
                 }
             }
         }
