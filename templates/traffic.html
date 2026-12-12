@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block crumb %}{{ t.nav_traffic }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ t.traffic_title }}</h1>
+    <p class="sub">{{ t.traffic_sub }}</p>
+    {% if start and end %}<p class="hint">{{ t.traffic_period }} {{ start }} – {{ end }}</p>{% endif %}
+  </div>
+  <div class="range-tabs" role="group" aria-label="{{ t.traffic_range }}">
+    <a class="range-tab{% if range == '1h' %} is-active{% endif %}" href="/traffic?range=1h">{{ t.range_1h }}</a>
+    <a class="range-tab{% if range == '24h' %} is-active{% endif %}" href="/traffic?range=24h">24 {{ t.hours }}</a>
+    <a class="range-tab{% if range == '7d' %} is-active{% endif %}" href="/traffic?range=7d">7 {{ t.days }}</a>
+    <a class="range-tab{% if range == '30d' %} is-active{% endif %}" href="/traffic?range=30d">30 {{ t.days }}</a>
+  </div>
+</div>
+
+<section class="panel">
+<div class="panel-head"><h2>Cloudflare Analytics</h2></div>
+{% if not configured or error %}
+<div class="notice notice-warn">
+  <strong>{{ t.traffic_unavailable }}</strong>
+  {% if configured %}{{ error }}{% else %}{{ t.traffic_setup_hint }}{% endif %}
+</div>
+{% else %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t.application }}</th>
+          <th class="right">{{ t.traffic_visits }}</th>
+          <th class="right">{{ t.traffic_requests }}</th>
+          <th class="right">{{ t.traffic_bandwidth }}</th>
+          <th>{{ t.traffic_status }}</th>
+          <th>{{ t.traffic_cache }}</th>
+          <th class="right">{{ t.traffic_cache_hit_rate }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for app in apps %}
+        <tr>
+          <td><strong>{{ app.name }}</strong><div class="mono-sub">{{ app.hostname }}</div></td>
+          <td class="right">{{ app.visits }}</td>
+          <td class="right">{{ app.requests }}</td>
+          <td class="right">{{ app.bandwidth }}</td>
+          <td class="mono-sub">{{ app.status }}</td>
+          <td class="mono-sub">{{ app.cache }}</td>
+          <td class="right">{{ app.cache_hit_rate }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+<p class="hint">{{ t.traffic_visits_hint }}</p>
+{% for app in apps %}
+<h3>{{ app.name }} <span class="mono-sub">{{ app.hostname }}</span></h3>
+<div class="stat-grid">
+  <div class="stat"><div class="stat-label">{{ t.traffic_visits }}</div><div class="stat-value">{{ app.visits }}</div></div>
+  <div class="stat"><div class="stat-label">{{ t.traffic_requests }}</div><div class="stat-value">{{ app.requests }}</div></div>
+  <div class="stat"><div class="stat-label">{{ t.traffic_bandwidth }}</div><div class="stat-value">{{ app.bandwidth }}</div></div>
+  <div class="stat"><div class="stat-label">{{ t.traffic_cache_hit_rate }}</div><div class="stat-value">{{ app.cache_hit_rate }}</div></div>
+</div>
+<figure class="traffic-chart"><figcaption class="chart-caption">{{ t.traffic_requests }} · {{ t.traffic_bucket }} {{ bucket_label }}</figcaption>{{ app.chart|safe }}</figure>
+<h3>{{ t.traffic_visitors }}</h3>
+{% if app.clients_available %}
+{% if app.clients_partial %}<p class="notice notice-warn">{{ t.traffic_clients_partial }}</p>{% endif %}
+<div class="table-wrap traffic-clients"><table class="table">
+  <thead><tr><th>IP</th><th>{{ t.traffic_location }}</th><th class="right">{{ t.traffic_requests }}</th></tr></thead>
+  <tbody>{% for client in app.clients %}<tr><td class="mono-sub">{{ client.dimensions.ip or '—' }}</td><td>{{ client.dimensions.country or t.traffic_location_unknown }}</td><td class="right">{{ client.count }}</td></tr>{% else %}<tr><td colspan="3">{{ t.traffic_no_visitors }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<p class="notice notice-warn">{{ t.traffic_clients_unavailable }}</p>{% endif %}
+{% endfor %}
+{% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>{{ t.traffic_local }}</h2></div>
+  {% if local_error %}
+  <p class="notice notice-warn">{{ t.traffic_log_unavailable }}</p>
+  {% elif local_apps %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{{ t.application }}</th>
+          <th class="right">{{ t.traffic_unique_ips }}</th>
+          <th class="right">{{ t.traffic_requests }}</th>
+          <th class="right">{{ t.traffic_bandwidth }}</th>
+          <th>{{ t.traffic_status }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for app in local_apps %}
+        <tr>
+          <td><strong>{{ app.name }}</strong><div class="mono-sub">{{ app.hostname }}</div></td>
+          {% if app.data %}
+          <td class="right">{{ app.data.visitors }}</td>
+          <td class="right">{{ app.data.requests }}</td>
+          <td class="right">{{ app.data.bandwidth }}</td>
+          <td>
+            {% for status, count in app.data.statuses %}{{ status }}: {{ count }}{% if not loop.last %} · {% endif %}{% else %}—{% endfor %}
+            {% if app.data.partial %}<div>{{ t.traffic_log_partial }}</div>{% endif %}
+            {% if app.data.skipped %}<div>{{ t.traffic_log_skipped }} {{ app.data.skipped }}</div>{% endif %}
+          </td>
+          {% else %}
+          <td colspan="4">{{ t.traffic_log_unavailable }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">{{ t.traffic_log_hint }}</p>
+  {% for app in local_apps %}{% if app.data %}
+  <h3>{{ app.name }} <span class="mono-sub">{{ app.hostname }}</span></h3>
+  <div class="stat-grid">
+    <div class="stat"><div class="stat-label">{{ t.traffic_unique_ips }}</div><div class="stat-value">{{ app.data.visitors }}</div></div>
+    <div class="stat"><div class="stat-label">{{ t.traffic_requests }}</div><div class="stat-value">{{ app.data.requests }}</div></div>
+    <div class="stat"><div class="stat-label">{{ t.traffic_bandwidth }}</div><div class="stat-value">{{ app.data.bandwidth }}</div></div>
+  </div>
+  <figure class="traffic-chart"><figcaption class="chart-caption">{{ t.traffic_requests }} · {{ t.traffic_bucket }} {{ bucket_label }}</figcaption>{{ app.chart|safe }}</figure>
+  <h3>{{ t.traffic_visitors }}</h3>
+  <div class="table-wrap traffic-clients"><table class="table">
+    <thead><tr><th>IP</th><th>{{ t.traffic_location }}</th><th class="right">{{ t.traffic_requests }}</th><th class="right">{{ t.traffic_bandwidth }}</th></tr></thead>
+    <tbody>{% for client in app.data.clients %}<tr><td class="mono-sub">{{ client.ip }}</td><td>{{ t.traffic_location_unknown }}</td><td class="right">{{ client.requests }}</td><td class="right">{{ client.bandwidth }}</td></tr>{% else %}<tr><td colspan="4">{{ t.traffic_no_visitors }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}{% endfor %}
+  {% else %}
+  <p class="hint">{{ t.traffic_log_setup }}</p>
+  {% endif %}
+</section>
+{% endblock %}

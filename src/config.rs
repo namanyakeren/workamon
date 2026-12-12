@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DEFAULT_PASSWORD: &str = "workamon";
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     pub addr: String,
     pub username: String,
@@ -21,6 +21,16 @@ pub struct Config {
     pub docker_enabled: bool,
     pub session_hours: i64,
     pub log_retention_days: i64,
+    pub cloudflare_api_token: Option<String>,
+    pub cloudflare_zone_id: Option<String>,
+    pub cloudflare_apps: Vec<CloudflareApp>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CloudflareApp {
+    pub name: String,
+    pub hostname: String,
+    pub access_log: Option<PathBuf>,
 }
 
 impl Config {
@@ -69,6 +79,17 @@ impl Config {
             .and_then(|v| v.parse::<i64>().ok())
             .unwrap_or(14)
             .clamp(1, 3650);
+        let cloudflare_api_token = env::var("WORKAMON_CLOUDFLARE_API_TOKEN")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let cloudflare_zone_id = env::var("WORKAMON_CLOUDFLARE_ZONE_ID")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let cloudflare_apps = parse_cloudflare_apps(
+            &env::var("WORKAMON_CLOUDFLARE_APPS").unwrap_or_default(),
+        )?;
 
         if username.trim().is_empty() {
             anyhow::bail!("WORKAMON_USER tidak boleh kosong");
@@ -91,6 +112,9 @@ impl Config {
             docker_enabled,
             session_hours,
             log_retention_days,
+            cloudflare_api_token,
+            cloudflare_zone_id,
+            cloudflare_apps,
         })
     }
 
@@ -118,5 +142,89 @@ impl Config {
                 .with_context(|| format!("gagal membuat folder database {}", parent.display()))?;
         }
         Ok(())
+    }
+}
+
+fn parse_cloudflare_apps(raw: &str) -> Result<Vec<CloudflareApp>> {
+    let mut apps = Vec::new();
+    for entry in raw.split(',').map(str::trim).filter(|entry| !entry.is_empty()) {
+        let (name, hostname) = entry
+            .split_once('=')
+            .context("WORKAMON_CLOUDFLARE_APPS harus berformat Nama=hostname")?;
+        let name = name.trim();
+        let (hostname, access_log) = match hostname.split_once('|') {
+            Some((hostname, path)) => {
+                let path = PathBuf::from(path.trim());
+                if !path.is_absolute() {
+                    anyhow::bail!("path access log harus absolut: {entry}");
+                }
+                (hostname, Some(path))
+            }
+            None => (hostname, None),
+        };
+        let hostname = hostname.trim().trim_end_matches('.').to_ascii_lowercase();
+        if name.is_empty() || !valid_hostname(&hostname) {
+            anyhow::bail!("nama aplikasi atau hostname Cloudflare tidak valid: {entry}");
+        }
+        if apps.iter().any(|app: &CloudflareApp| app.hostname == hostname) {
+            anyhow::bail!("hostname Cloudflare didaftarkan lebih dari sekali: {hostname}");
+        }
+        if access_log.is_some() && apps.iter().any(|app| app.access_log == access_log) {
+            anyhow::bail!("gunakan file access log yang berbeda untuk setiap hostname: {entry}");
+        }
+        apps.push(CloudflareApp {
+            name: name.to_string(),
+            hostname,
+            access_log,
+        });
+    }
+    Ok(apps)
+}
+
+fn valid_hostname(hostname: &str) -> bool {
+    hostname.contains('.')
+        && hostname.len() <= 253
+        && hostname.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+}
+
+impl Config {
+    pub fn cloudflare_analytics_enabled(&self) -> bool {
+        self.cloudflare_api_token.is_some()
+            && self.cloudflare_zone_id.is_some()
+            && !self.cloudflare_apps.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cloudflare_apps_parse_names_and_normalize_hostnames() {
+        let apps = parse_cloudflare_apps("Blog=Blog.Example.com.|/var/log/blog.log, Family=family.example.com")
+            .unwrap();
+        assert_eq!(apps[0].name, "Blog");
+        assert_eq!(apps[0].hostname, "blog.example.com");
+        assert_eq!(apps[0].access_log.as_deref(), Some(std::path::Path::new("/var/log/blog.log")));
+        assert_eq!(apps[1].hostname, "family.example.com");
+    }
+
+    #[test]
+    fn cloudflare_apps_reject_bad_and_duplicate_hostnames() {
+        assert!(parse_cloudflare_apps("Blog=not a hostname").is_err());
+        assert!(parse_cloudflare_apps("One=app.example.com,Two=APP.example.com").is_err());
+        assert!(parse_cloudflare_apps("Blog=blog.example.com|relative.log").is_err());
+        assert!(parse_cloudflare_apps("One=app.example.com|/shared.log,Two=other.example.com|/shared.log").is_err());
+    }
+
+    #[test]
+    fn cloudflare_apps_can_be_empty() {
+        assert!(parse_cloudflare_apps("  ,, ").unwrap().is_empty());
     }
 }

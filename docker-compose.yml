@@ -23,6 +23,9 @@ services:
       # Set 0 bila Anda hanya ingin memantau Docker tanpa kontrol host.
       WORKAMON_HOST_EXEC: ${WORKAMON_HOST_EXEC:-1}
       WORKAMON_TERMINAL_USER: ${WORKAMON_TERMINAL_USER:-}
+      WORKAMON_CLOUDFLARE_API_TOKEN: ${WORKAMON_CLOUDFLARE_API_TOKEN:-}
+      WORKAMON_CLOUDFLARE_ZONE_ID: ${WORKAMON_CLOUDFLARE_ZONE_ID:-}
+      WORKAMON_CLOUDFLARE_APPS: ${WORKAMON_CLOUDFLARE_APPS:-}
       RUST_LOG: ${RUST_LOG:-workamon=info,tower_http=warn,warn}
       TZ: ${TZ:-Asia/Jakarta}
     volumes:

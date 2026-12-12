@@ -532,6 +532,16 @@ h1 {
   min-width: 0;
 }
 
+.traffic-chart {
+  margin: 16px 0;
+}
+
+.traffic-clients {
+  max-height: 360px;
+  overflow: auto;
+  margin-bottom: 20px;
+}
+
 .chart-cell-wide {
   margin-top: 12px;
 }

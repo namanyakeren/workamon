@@ -19,6 +19,7 @@ use serde_json::{json, Map, Value};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tracing::{error, info, warn};
 
+use crate::{access_log, cloudflare};
 use crate::config::{Config, VERSION};
 use crate::db::{DbStats, LogRow, SystemSample};
 use crate::docker::{self, ContainerLive, DfView, NewContainer};
@@ -52,6 +53,7 @@ pub fn router(state: AppState) -> Router {
         .route("/apps/package/action", post(package_action))
         .route("/packages", get(packages_page))
         .route("/network", get(network_page))
+        .route("/traffic", get(traffic_page))
         .route("/terminal", get(terminal_page))
         .route("/ws/terminal", get(terminal_ws))
         .route("/metrics", get(metrics_page))
@@ -1130,6 +1132,126 @@ async fn network_page(
         "network.html",
         "network",
         &i18n::t(lang, "network_title"),
+        context,
+    )
+}
+
+async fn traffic_page(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let lang = Lang::from_headers(&headers);
+    let range = match query.get("range").map(String::as_str) {
+        Some("1h") => "1h",
+        Some("7d") => "7d",
+        Some("30d") => "30d",
+        _ => "24h",
+    };
+    let end = chrono::SubsecRound::trunc_subsecs(chrono::Utc::now(), 0);
+    let (span_secs, bucket_secs) = match range {
+        "1h" => (3600, 60),
+        "7d" => (604800, 3600),
+        "30d" => (2592000, 86400),
+        _ => (86400, 3600),
+    };
+    let start = end - chrono::Duration::seconds(span_secs);
+    let cfg = state.cfg.clone();
+    let edge = async {
+        if cfg.cloudflare_analytics_enabled() {
+            cloudflare::fetch_async(cfg.clone(), start, end, bucket_secs).await.map(Some)
+        } else {
+            Ok(None)
+        }
+    };
+    let local = async {
+        let cfg = cfg.clone();
+        tokio::task::spawn_blocking(move || {
+            cfg.cloudflare_apps
+                .iter()
+                .filter_map(|app| {
+                    let path = app.access_log.as_ref()?;
+                    let data = match access_log::read(path, start, end, bucket_secs) {
+                        Ok(data) => Some(data),
+                        Err(error) => {
+                            warn!("gagal membaca access log untuk {}: {error:#}", app.hostname);
+                            None
+                        }
+                    };
+                    let chart = data.as_ref().map(|data| line_chart(&data.series, 1000, 190, Some(0.0), None, "count", "chart-cpu", lang));
+                    Some(json!({"name": app.name, "hostname": app.hostname, "data": data, "chart": chart}))
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+    };
+    let (edge, local) = tokio::join!(edge, local);
+    let (apps, error) = match edge {
+        Ok(None) => (Vec::new(), None),
+        Ok(Some(report)) => {
+            let apps = report
+                .iter()
+                .map(|app| {
+                    let status = app
+                        .status
+                        .iter()
+                        .map(|(code, count)| format!("{code}: {count}"))
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let cache = app
+                        .cache
+                        .iter()
+                        .map(|(kind, count)| format!("{kind}: {count}"))
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let cache_total: u64 = app.cache.iter().map(|(_, count)| count).sum();
+                    let cache_hits: u64 = app
+                        .cache
+                        .iter()
+                        .filter(|(kind, _)| kind.eq_ignore_ascii_case("hit"))
+                        .map(|(_, count)| count)
+                        .sum();
+                    json!({
+                        "name": app.name,
+                        "hostname": app.hostname,
+                        "requests": app.requests,
+                        "visits": app.visits,
+                        "clients": app.clients,
+                        "clients_available": app.clients_available,
+                        "clients_partial": app.clients_partial,
+                        "chart": line_chart(&app.series, 1000, 190, Some(0.0), None, "count", "chart-cpu", lang),
+                        "bandwidth": util::fmt_bytes(app.bandwidth),
+                        "status": if status.is_empty() { "—" } else { &status },
+                        "cache": if cache.is_empty() { "—" } else { &cache },
+                        "cache_hit_rate": if cache_total == 0 { "—".to_string() } else { format!("{:.1}%", cache_hits as f64 / cache_total as f64 * 100.0) },
+                    })
+                })
+                .collect::<Vec<_>>();
+            (apps, None)
+        }
+        Err(error) => {
+            warn!(target: "workamon::cloudflare", "gagal mengambil analytics: {error:#}");
+            (Vec::new(), Some(format!("{error:#}")))
+        }
+    };
+    let context = json!({
+        "apps": apps,
+        "error": error,
+        "range": range,
+        "start": util::fmt_datetime(lang, start.timestamp()),
+        "end": util::fmt_datetime(lang, end.timestamp()),
+        "configured": state.cfg.cloudflare_analytics_enabled(),
+        "local_apps": local.as_ref().ok(),
+        "local_error": local.is_err(),
+        "bucket_label": i18n::t(lang, match bucket_secs { 60 => "traffic_per_minute", 3600 => "traffic_per_hour", _ => "traffic_per_day" }),
+        "flash": flash_value(flash_from_query(&query)),
+    });
+    render_page(
+        &state,
+        lang,
+        "traffic.html",
+        "traffic",
+        &i18n::t(lang, "traffic_title"),
         context,
     )
 }

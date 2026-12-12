@@ -25,6 +25,7 @@ impl Renderer {
         env.add_template("app_new.html", include_str!("../templates/app_new.html"))?;
         env.add_template("packages.html", include_str!("../templates/packages.html"))?;
         env.add_template("network.html", include_str!("../templates/network.html"))?;
+        env.add_template("traffic.html", include_str!("../templates/traffic.html"))?;
         env.add_template("terminal.html", include_str!("../templates/terminal.html"))?;
         env.add_template("metrics.html", include_str!("../templates/metrics.html"))?;
         env.add_template("logs.html", include_str!("../templates/logs.html"))?;
@@ -396,6 +397,24 @@ mod tests {
         context["host_error"] = json!(null);
         let html = renderer.render("app_new.html", &context).expect("render");
         assert!(html.contains("nginx.service"));
+    }
+
+    #[test]
+    fn renders_traffic_with_visitors_charts_and_all_ranges() {
+        let renderer = Renderer::new().unwrap();
+        let mut context = base_context("traffic", "Traffic");
+        context["configured"] = json!(true);
+        context["range"] = json!("1h");
+        context["apps"] = json!([{
+            "name": "Blog", "hostname": "blog.example.com", "requests": 2,
+            "visits": 1, "bandwidth": "200 B", "clients_available": true,
+            "clients": [{"count": 2, "dimensions": {"ip": "192.0.2.1", "country": "ID"}}],
+            "chart": "<svg class=\"chart\"></svg>"
+        }]);
+        let html = renderer.render("traffic.html", &context).unwrap();
+        for text in ["range=1h", "range=24h", "range=7d", "range=30d", "192.0.2.1", "ID", "<svg"] {
+            assert!(html.contains(text), "missing {text}");
+        }
     }
 
     #[test]

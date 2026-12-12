@@ -169,6 +169,45 @@ Semua konfigurasi lewat environment variable.
 | `RUST_LOG` | `workamon=info,tower_http=warn,warn` | Filter log tracing. |
 | `TZ` | sistem | Zona waktu tampilan, misal `Asia/Jakarta`. |
 
+### Trafik aplikasi web
+
+Setelah login, buka **Analitik trafik** untuk memilih rentang 1 jam, 24 jam, 7 hari,
+atau 30 hari. Untuk Compose, tambahkan konfigurasi berikut ke `.env` dan
+jalankan `docker compose up -d --build`. Jika menjalankan binary langsung,
+ekspor variabel yang sama sebelum memulai Workamon.
+
+```dotenv
+WORKAMON_CLOUDFLARE_API_TOKEN=<token>
+WORKAMON_CLOUDFLARE_ZONE_ID=<zone-id>
+WORKAMON_CLOUDFLARE_APPS='Blog=blog.example.com|/host/var/log/apache2/blog-access.log,Galeri=galeri.example.com'
+```
+
+- **Cloudflare** memakai satu Zone ID untuk semua hostname yang didaftarkan.
+  Buat API Token dengan izin **Zone → Analytics → Read** untuk zone tersebut.
+  Tabel menampilkan kunjungan (`visits`), request, bandwidth, status HTTP, status
+  cache, dan persentase cache hit. Ketersediaan rentang dan retensi mengikuti
+  paket Cloudflare.
+- Kartu ringkasan dan grafik request tersedia per aplikasi dan sumber. Grafik
+  memakai interval menit untuk 1 jam, jam untuk 24 jam dan 7 hari, serta hari
+  untuk 30 hari. Bucket pertama dan terakhir bisa mencakup sebagian interval.
+- Rincian pengunjung Cloudflare menampilkan IP, kode negara/wilayah, dan request.
+  Akses dimensi IP mengikuti izin token dan paket Cloudflare. Jika tidak tersedia,
+  halaman tetap menampilkan agregat dan pesan pada rincian pengunjung. Daftar
+  dibatasi 1.000 grup IP/negara/hostname teratas untuk seluruh aplikasi.
+- **Proxy lokal** membaca file `combined` khusus untuk setiap hostname yang
+  menyertakan `|/path/absolut.log`. Misalnya, di virtual host Apache untuk Blog,
+  gunakan `CustomLog /var/log/apache2/blog-access.log combined`. Saat memakai
+  Compose bawaan, awali path host dengan `/host`. Jika dijalankan langsung,
+  gunakan path asli. Proses Workamon perlu izin baca file. Token dan Zone ID
+  boleh dikosongkan jika hanya memakai sumber lokal.
+- Angka lokal mencakup request, byte isi respons, status HTTP, dan jumlah IP
+  klien unik yang tercatat. Jika proxy mencatat IP Cloudflare, jumlah IP unik
+  mencerminkan alamat Cloudflare itu. Workamon membaca hingga 16 MiB terakhir
+  dari file aktif. Rotasi log membatasi riwayat yang terlihat.
+- Daftar pengunjung lokal menampilkan IP, request, dan bandwidth per IP. Format
+  `combined` tidak menyimpan geolokasi sehingga kolom lokasi ditandai tidak
+  tersedia. Lokasi Cloudflare tersedia sebagai kode negara/wilayah.
+
 ## Penyimpanan dan retensi
 
 Database memakai mode WAL. Tiga tabel menyimpan data:
