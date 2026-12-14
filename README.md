@@ -1,6 +1,6 @@
 # WORKA MON
 
-Versi 0.6.0. Panel server rumah untuk Raspberry Pi dan mesin Linux kecil. Satu
+Versi 0.6.1. Panel server rumah untuk Raspberry Pi dan mesin Linux kecil. Satu
 halaman untuk melihat CPU, RAM, penyimpanan host, container Docker, service
 systemd, paket terpasang, jaringan, dan Cloudflare Tunnel. Workamon juga bisa
 memasang aplikasi dari katalog paket Debian, mengelola service, dan membuka

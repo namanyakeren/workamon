@@ -172,8 +172,23 @@ query WorkamonClients($zoneTag: string, $filter: filter) {
          ip: clientIP
           country: clientCountryName
           asn: clientAsn
-          organization: clientASNDescription
+           organization: clientAsnDescription
         }
+    }
+  } }
+}
+"#;
+
+const BASIC_CLIENT_QUERY: &str = r#"
+query WorkamonClients($zoneTag: string, $filter: filter) {
+  viewer { zones(filter: {zoneTag: $zoneTag}) {
+    clients: httpRequestsAdaptiveGroups(limit: 1000, orderBy: [count_DESC], filter: $filter) {
+      count
+      dimensions {
+        host: clientRequestHTTPHost
+        ip: clientIP
+        country: clientCountryName
+      }
     }
   } }
 }
@@ -261,7 +276,11 @@ fn fetch(
         bail!("Cloudflare Analytics reached the chart group limit; select a shorter time range");
     }
     let mut report = build_report(&config.cloudflare_apps, zone);
-    match query(config, start, end, CLIENT_QUERY) {
+    let clients = query(config, start, end, CLIENT_QUERY).or_else(|error| {
+        tracing::warn!("Cloudflare visitor ASN details unavailable, retrying with IP and country only: {error:#}");
+        query(config, start, end, BASIC_CLIENT_QUERY)
+    });
+    match clients {
         Ok(clients) => {
             attach_clients(&mut report, clients.clients);
             geoip.enrich_cloudflare(&mut report);
@@ -447,5 +466,14 @@ mod tests {
         attach_clients(&mut report, clients);
         assert!(report[0].clients_available);
         assert_eq!(report[0].clients.len(), 1);
+    }
+
+    #[test]
+    fn visitor_queries_use_valid_field_casing_and_basic_fallback() {
+        assert!(CLIENT_QUERY.contains("clientAsnDescription"));
+        assert!(!CLIENT_QUERY.contains("clientASNDescription"));
+        assert!(BASIC_CLIENT_QUERY.contains("clientIP"));
+        assert!(BASIC_CLIENT_QUERY.contains("clientCountryName"));
+        assert!(!BASIC_CLIENT_QUERY.contains("clientAsn"));
     }
 }
