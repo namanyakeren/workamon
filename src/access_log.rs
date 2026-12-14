@@ -9,6 +9,7 @@ use anyhow::{Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use crate::geoip::{GeoDetails, GeoIp};
 use crate::util;
 
 // shortcut: only the last 16 MiB of the active file, use incremental ingestion for long retention.
@@ -22,15 +23,16 @@ pub struct Traffic {
     statuses: Vec<(u16, u64)>,
     partial: bool,
     skipped: u64,
-    clients: Vec<Client>,
+    pub clients: Vec<Client>,
     pub series: Vec<(i64, f64)>,
 }
 
 #[derive(Serialize)]
-struct Client {
-    ip: IpAddr,
-    requests: u64,
-    bandwidth: String,
+pub struct Client {
+    pub ip: IpAddr,
+    pub requests: u64,
+    pub bandwidth: String,
+    pub geo: GeoDetails,
 }
 
 pub fn read(
@@ -38,6 +40,7 @@ pub fn read(
     start: DateTime<Utc>,
     end: DateTime<Utc>,
     bucket_secs: i64,
+    geoip: &GeoIp,
 ) -> Result<Traffic> {
     ensure!(bucket_secs > 0, "chart bucket must be positive");
     let chart_start =
@@ -101,6 +104,7 @@ pub fn read(
             ip: *ip,
             requests: *requests,
             bandwidth: util::fmt_bytes(*bytes),
+            geo: geoip.lookup(*ip),
         })
         .collect();
     clients.sort_by(|left, right| {
@@ -169,7 +173,14 @@ mod tests {
         let start = DateTime::parse_from_rfc3339("2026-12-12T00:00:00Z")
             .unwrap()
             .to_utc();
-        let data = read(&path, start, start + chrono::Duration::minutes(3), 60).unwrap();
+        let data = read(
+            &path,
+            start,
+            start + chrono::Duration::minutes(3),
+            60,
+            &GeoIp::default(),
+        )
+        .unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!((data.requests, data.visitors, data.skipped), (3, 2, 1));
         assert_eq!(data.clients[0].requests, 2);

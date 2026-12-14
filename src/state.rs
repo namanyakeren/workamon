@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use axum::Json;
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::Json;
 use rand::RngExt;
 use serde_json::json;
 
@@ -19,6 +19,7 @@ use crate::util;
 #[derive(Clone)]
 pub struct AppState {
     pub cfg: Arc<Config>,
+    pub geoip: Arc<crate::geoip::GeoIp>,
     pub db: Db,
     pub docker: Option<bollard::Docker>,
     pub host: HostAccess,
@@ -106,11 +107,7 @@ impl Sessions {
     }
 }
 
-pub async fn require_auth(
-    State(state): State<AppState>,
-    request: Request,
-    next: Next,
-) -> Response {
+pub async fn require_auth(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let token = cookie_value(request.headers(), "workamon_session");
     if let Some(token) = token {
         if state.sessions.validate(&token) {

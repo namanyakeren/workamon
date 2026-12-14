@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::config::{CloudflareApp, Config};
+use crate::geoip::{GeoDetails, GeoIp};
 
 #[derive(Debug, Clone, Default)]
 pub struct AppTraffic {
@@ -29,8 +30,9 @@ pub struct Client {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClientDimension {
     host: String,
-    ip: Option<String>,
-    country: Option<String>,
+    pub ip: Option<String>,
+    #[serde(flatten)]
+    pub geo: GeoDetails,
 }
 
 #[derive(Deserialize)]
@@ -165,7 +167,13 @@ query WorkamonClients($zoneTag: string, $filter: filter) {
   viewer { zones(filter: {zoneTag: $zoneTag}) {
     clients: httpRequestsAdaptiveGroups(limit: 1000, orderBy: [count_DESC], filter: $filter) {
       count
-      dimensions { host: clientRequestHTTPHost ip: clientIP country: clientCountryName }
+        dimensions {
+         host: clientRequestHTTPHost
+         ip: clientIP
+          country: clientCountryName
+          asn: clientAsn
+          organization: clientASNDescription
+        }
     }
   } }
 }
@@ -232,6 +240,7 @@ fn fetch(
     start: DateTime<Utc>,
     end: DateTime<Utc>,
     bucket_secs: i64,
+    geoip: &GeoIp,
 ) -> Result<Vec<AppTraffic>> {
     let dimension = match bucket_secs {
         60 => "datetimeMinute",
@@ -255,6 +264,7 @@ fn fetch(
     match query(config, start, end, CLIENT_QUERY) {
         Ok(clients) => {
             attach_clients(&mut report, clients.clients);
+            geoip.enrich_cloudflare(&mut report);
         }
         Err(error) => tracing::warn!("Cloudflare visitor details unavailable: {error:#}"),
     }
@@ -275,8 +285,9 @@ pub async fn fetch_async(
     start: DateTime<Utc>,
     end: DateTime<Utc>,
     bucket_secs: i64,
+    geoip: Arc<GeoIp>,
 ) -> Result<Vec<AppTraffic>> {
-    tokio::task::spawn_blocking(move || fetch(&config, start, end, bucket_secs))
+    tokio::task::spawn_blocking(move || fetch(&config, start, end, bucket_secs, &geoip))
         .await
         .context("Permintaan Cloudflare Analytics gagal")?
 }
@@ -346,11 +357,51 @@ fn attach_clients(apps: &mut [AppTraffic], clients: Vec<Client>) {
         app.clients_available = true;
         app.clients_partial = partial;
     }
+    let mut grouped = std::collections::BTreeMap::<(String, String), Client>::new();
     for client in clients {
+        let identity = (
+            client.dimensions.host.to_ascii_lowercase(),
+            client.dimensions.ip.clone().unwrap_or_default(),
+        );
+        grouped
+            .entry(identity)
+            .and_modify(|existing| {
+                existing.count = existing.count.saturating_add(client.count);
+                merge_geo(&mut existing.dimensions.geo, client.dimensions.geo.clone());
+            })
+            .or_insert(client);
+    }
+    for (_, client) in grouped {
         if let Some(app) = find_app_mut(apps, &client.dimensions.host) {
             app.clients.push(client);
         }
     }
+    for app in apps {
+        app.clients
+            .sort_unstable_by(|left, right| right.count.cmp(&left.count));
+    }
+}
+
+pub fn merge_geo(existing: &mut GeoDetails, next: GeoDetails) {
+    existing.country = existing.country.take().or(next.country);
+    existing.country_code = existing.country_code.take().or(next.country_code);
+    existing.region = existing.region.take().or(next.region);
+    existing.city = existing.city.take().or(next.city);
+    existing.latitude = existing.latitude.or(next.latitude);
+    existing.longitude = existing.longitude.or(next.longitude);
+    existing.accuracy_radius = existing.accuracy_radius.or(next.accuracy_radius);
+    existing.postal_code = existing.postal_code.take().or(next.postal_code);
+    existing.timezone = existing.timezone.take().or(next.timezone);
+    existing.continent = existing.continent.take().or(next.continent);
+    existing.asn_number = existing.asn_number.or(next.asn_number);
+    existing.organization = existing.organization.take().or(next.organization);
+    existing.isp = existing.isp.take().or(next.isp);
+    existing.device = existing.device.take().or(next.device);
+    existing.browser = existing.browser.take().or(next.browser);
+    existing.operating_system = existing.operating_system.take().or(next.operating_system);
+    existing.referrer_host = existing.referrer_host.take().or(next.referrer_host);
+    existing.edge_location = existing.edge_location.take().or(next.edge_location);
+    existing.protocol = existing.protocol.take().or(next.protocol);
 }
 
 #[cfg(test)]
@@ -375,11 +426,15 @@ mod tests {
                 {"count": 7, "dimensions": {"host": "blog.example.com", "time": "2026-12-12T00:00:00Z"}},
                 {"count": 5, "dimensions": {"host": "blog.example.com", "time": "2026-12-13"}}
             ],
-            "clients": [{"count": 2, "dimensions": {"host": "BLOG.example.com.", "ip": "192.0.2.1", "country": "ID"}}]
+            "clients": [{"count": 2, "dimensions": {"host": "BLOG.example.com.", "ip": "192.0.2.1", "country": "ID", "asn": 64500, "organization": "Example Network"}}]
         }))
         .unwrap();
         assert_eq!(zone.clients[0].dimensions.ip.as_deref(), Some("192.0.2.1"));
-        assert_eq!(zone.clients[0].dimensions.country.as_deref(), Some("ID"));
+        assert_eq!(
+            zone.clients[0].dimensions.geo.country.as_deref(),
+            Some("ID")
+        );
+        assert_eq!(zone.clients[0].dimensions.geo.asn_number, Some(64500));
         let clients = zone.clients.clone();
         let mut report = build_report(&apps, zone);
         assert_eq!(report[0].requests, 12);

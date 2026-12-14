@@ -536,10 +536,41 @@ h1 {
   margin: 16px 0;
 }
 
+.traffic-app {
+  margin-top: 18px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.traffic-app .stat-grid {
+  margin-bottom: 10px;
+}
+
+.traffic-app .traffic-chart {
+  margin: 12px 0 20px;
+}
+
+.traffic-visitors-title {
+  margin: 0 0 10px;
+  font: 650 14px var(--display);
+}
+
 .traffic-clients {
   max-height: 360px;
   overflow: auto;
   margin-bottom: 20px;
+}
+
+.traffic-clients .table {
+  min-width: 1500px;
+}
+
+.traffic-clients .table th,
+.traffic-clients .table td {
+  white-space: nowrap;
 }
 
 .chart-cell-wide {

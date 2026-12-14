@@ -3,6 +3,7 @@ mod cloudflare;
 mod config;
 mod db;
 mod docker;
+mod geoip;
 mod host;
 mod i18n;
 mod logging;
@@ -35,6 +36,8 @@ async fn main() -> Result<()> {
     let log_task = tokio::spawn(logging::run_writer(db.clone(), log_receiver));
 
     let renderer = Renderer::new().context("gagal memuat template")?;
+    let geoip = Arc::new(geoip::GeoIp::new());
+    info!(target: "workamon::traffic", "GeoIP API enrichment enabled");
 
     let (docker, docker_startup_error) = docker::connect(cfg.docker_enabled).await;
     match &docker_startup_error {
@@ -55,6 +58,7 @@ async fn main() -> Result<()> {
 
     let state = AppState {
         cfg: Arc::new(cfg),
+        geoip,
         db: db.clone(),
         docker,
         host,

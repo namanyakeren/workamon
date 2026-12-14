@@ -7,37 +7,41 @@ use std::thread;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use futures_util::{SinkExt, StreamExt};
-use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tracing::{error, info, warn};
 
-use crate::{access_log, cloudflare};
 use crate::config::{Config, VERSION};
 use crate::db::{DbStats, LogRow, SystemSample};
 use crate::docker::{self, ContainerLive, DfView, NewContainer};
 use crate::host::{self, PackageLive, ServiceLive};
 use crate::i18n::{self, Lang};
+use crate::geoip::GeoIp;
 use crate::monitor;
 use crate::render::line_chart;
 use crate::state::{
-    clear_session_cookie, constant_time_eq, cookie_value, require_auth, session_cookie, AppState,
-    LiveSnapshot,
+    AppState, LiveSnapshot, clear_session_cookie, constant_time_eq, cookie_value, require_auth,
+    session_cookie,
 };
 use crate::util;
+use crate::{access_log, cloudflare};
 
 pub fn router(state: AppState) -> Router {
     let protected = Router::new()
         .route("/", get(dashboard))
         .route("/containers", get(containers_page))
-        .route("/containers/new", get(container_new_page).post(container_create))
+        .route(
+            "/containers/new",
+            get(container_new_page).post(container_create),
+        )
         .route("/containers/{id}", get(container_page))
         .route("/containers/{id}/{action}", post(container_action))
         .route("/images", get(images_page))
@@ -113,10 +117,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 async fn asset_css() -> Response {
-    asset(
-        include_str!("../assets/app.css"),
-        "text/css; charset=utf-8",
-    )
+    asset(include_str!("../assets/app.css"), "text/css; charset=utf-8")
 }
 
 async fn asset_js() -> Response {
@@ -171,13 +172,10 @@ async fn asset_jetbrains_mono() -> Response {
 }
 
 fn font_asset(body: &'static [u8]) -> Response {
-    let mut response = Response::new(axum::body::Body::from(axum::body::Bytes::from_static(
-        body,
-    )));
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("font/woff2"),
-    );
+    let mut response = Response::new(axum::body::Body::from(axum::body::Bytes::from_static(body)));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static("font/woff2"));
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=86400"),
@@ -187,10 +185,9 @@ fn font_asset(body: &'static [u8]) -> Response {
 
 fn asset(body: &'static str, content_type: &'static str) -> Response {
     let mut response = body.into_response();
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static(content_type),
-    );
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=3600"),
@@ -226,8 +223,7 @@ async fn login_post(
         let token = state.sessions.create();
         info!(target: "workamon::auth", "login berhasil untuk user {}", state.cfg.username);
         let mut response = Redirect::to("/").into_response();
-        if let Ok(value) =
-            HeaderValue::from_str(&session_cookie(&token, state.sessions.ttl_secs()))
+        if let Ok(value) = HeaderValue::from_str(&session_cookie(&token, state.sessions.ttl_secs()))
         {
             response.headers_mut().insert(header::SET_COOKIE, value);
         }
@@ -238,11 +234,7 @@ async fn login_post(
             "login gagal untuk username {:?}",
             util::truncate_chars(&form.username, 64)
         );
-        let mut response = render_login(
-            &state,
-            lang,
-            Some(&i18n::t(lang, "login_error_invalid")),
-        );
+        let mut response = render_login(&state, lang, Some(&i18n::t(lang, "login_error_invalid")));
         *response.status_mut() = StatusCode::UNAUTHORIZED;
         response
     }
@@ -373,7 +365,10 @@ fn render_page(
     map.insert("username".into(), json!(state.cfg.username));
     map.insert("version".into(), json!(VERSION));
     map.insert("db_max_mb".into(), json!(state.cfg.db_max_mb()));
-    map.insert("default_creds".into(), json!(state.cfg.uses_default_password()));
+    map.insert(
+        "default_creds".into(),
+        json!(state.cfg.uses_default_password()),
+    );
     map.insert("lang".into(), json!(lang.code()));
     map.insert("lang_other".into(), json!(lang.other().code()));
     map.insert("lang_other_short".into(), json!(lang.other().short()));
@@ -569,7 +564,10 @@ async fn apps_page(
         for service in &live.services {
             if search_lower.is_empty()
                 || service.unit.to_ascii_lowercase().contains(&search_lower)
-                || service.description.to_ascii_lowercase().contains(&search_lower)
+                || service
+                    .description
+                    .to_ascii_lowercase()
+                    .contains(&search_lower)
             {
                 rows.push(service_view(service, lang));
             }
@@ -663,11 +661,8 @@ async fn service_page(
     };
 
     let logs = if state.host.enabled() {
-        match tokio::time::timeout(
-            Duration::from_secs(20),
-            state.host.service_logs(&unit, 200),
-        )
-        .await
+        match tokio::time::timeout(Duration::from_secs(20), state.host.service_logs(&unit, 200))
+            .await
         {
             Ok(Ok(logs)) => logs,
             Ok(Err(error)) => i18n::tf(
@@ -725,21 +720,13 @@ async fn service_action(
         .unwrap_or(default_back);
 
     if !host::valid_unit_name(&form.unit) {
-        return redirect_msg(
-            &back,
-            "error",
-            &i18n::t(lang, "msg_service_unit_invalid"),
-        );
+        return redirect_msg(&back, "error", &i18n::t(lang, "msg_service_unit_invalid"));
     }
     if !matches!(
         form.action.as_str(),
         "start" | "stop" | "restart" | "enable" | "disable"
     ) {
-        return redirect_msg(
-            &back,
-            "error",
-            &i18n::t(lang, "msg_service_action_unknown"),
-        );
+        return redirect_msg(&back, "error", &i18n::t(lang, "msg_service_action_unknown"));
     }
     if !state.host.enabled() {
         return redirect_msg(&back, "error", &i18n::t(lang, "msg_host_disabled"));
@@ -799,11 +786,7 @@ async fn service_action(
                 form.action,
                 form.unit
             );
-            redirect_msg(
-                &back,
-                "error",
-                &i18n::t(lang, "msg_service_action_timeout"),
-            )
+            redirect_msg(&back, "error", &i18n::t(lang, "msg_service_action_timeout"))
         }
     }
 }
@@ -908,7 +891,10 @@ async fn app_install(
                 &i18n::tf(
                     lang,
                     "msg_package_install_failed",
-                    &[("package", package.clone()), ("error", format!("{error:#}"))],
+                    &[
+                        ("package", package.clone()),
+                        ("error", format!("{error:#}")),
+                    ],
                 ),
             )
         }
@@ -1031,18 +1017,10 @@ async fn package_action(
         );
     }
     if form.confirm.as_deref() != Some("yes") {
-        return redirect_msg(
-            "/packages",
-            "error",
-            &i18n::t(lang, "msg_confirm_invalid"),
-        );
+        return redirect_msg("/packages", "error", &i18n::t(lang, "msg_confirm_invalid"));
     }
     if !state.host.enabled() {
-        return redirect_msg(
-            "/packages",
-            "error",
-            &i18n::t(lang, "msg_host_disabled"),
-        );
+        return redirect_msg("/packages", "error", &i18n::t(lang, "msg_host_disabled"));
     }
 
     let purge = form.action == "purge";
@@ -1159,19 +1137,32 @@ async fn traffic_page(
     let cfg = state.cfg.clone();
     let edge = async {
         if cfg.cloudflare_analytics_enabled() {
-            cloudflare::fetch_async(cfg.clone(), start, end, bucket_secs).await.map(Some)
+            cloudflare::fetch_async(cfg.clone(), start, end, bucket_secs, state.geoip.clone())
+                .await
+                .map(Some)
         } else {
             Ok(None)
         }
     };
+    let geoip = state.geoip.clone();
     let local = async {
         let cfg = cfg.clone();
+        let geoip = geoip.clone();
         tokio::task::spawn_blocking(move || {
+            let mut ips = Vec::new();
+            for app in &cfg.cloudflare_apps {
+                if let Some(path) = &app.access_log {
+                    if let Ok(data) = access_log::read(path, start, end, bucket_secs, &GeoIp::new()) {
+                        ips.extend(data.clients.into_iter().map(|client| client.ip));
+                    }
+                }
+            }
+            geoip.enrich(ips);
             cfg.cloudflare_apps
                 .iter()
                 .filter_map(|app| {
                     let path = app.access_log.as_ref()?;
-                    let data = match access_log::read(path, start, end, bucket_secs) {
+                    let data = match access_log::read(path, start, end, bucket_secs, &geoip) {
                         Ok(data) => Some(data),
                         Err(error) => {
                             warn!("gagal membaca access log untuk {}: {error:#}", app.hostname);
@@ -1186,6 +1177,15 @@ async fn traffic_page(
         .await
     };
     let (edge, local) = tokio::join!(edge, local);
+    if let Ok(Some(report)) = &edge {
+        let ips: Vec<_> = report
+            .iter()
+            .flat_map(|app| &app.clients)
+            .filter_map(|client| client.dimensions.ip.as_deref()?.parse().ok())
+            .collect();
+        let geoip = geoip.clone();
+        let _ = tokio::task::spawn_blocking(move || geoip.enrich(ips)).await;
+    }
     let (apps, error) = match edge {
         Ok(None) => (Vec::new(), None),
         Ok(Some(report)) => {
@@ -1354,7 +1354,12 @@ async fn terminal_session(mut socket: WebSocket, state: AppState) {
                 })
                 .collect();
             if program == "nsenter" && fallback_args != args {
-                match spawn_terminal_command(pair.slave.as_ref(), "nsenter", &fallback_args, &environment) {
+                match spawn_terminal_command(
+                    pair.slave.as_ref(),
+                    "nsenter",
+                    &fallback_args,
+                    &environment,
+                ) {
                     Ok(child) => child,
                     Err(second_error) => {
                         let _ = socket
@@ -1719,8 +1724,11 @@ async fn container_create(
         start: form.start.is_some(),
     };
 
-    match tokio::time::timeout(Duration::from_secs(60), docker::create_container(&docker, &spec))
-        .await
+    match tokio::time::timeout(
+        Duration::from_secs(60),
+        docker::create_container(&docker, &spec),
+    )
+    .await
     {
         Ok(Ok(id)) => {
             info!(
@@ -1776,8 +1784,7 @@ fn valid_container_name(name: &str) -> bool {
     if !first.is_ascii_alphanumeric() {
         return false;
     }
-    name.len() <= 128
-        && chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-'))
+    name.len() <= 128 && chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-'))
 }
 
 /// Pisahkan command seperti shell sederhana: spasi di luar kutip dianggap
@@ -1887,29 +1894,28 @@ async fn container_page(
         );
     };
 
-    let inspect = match tokio::time::timeout(Duration::from_secs(8), docker::inspect(&docker, &id))
-        .await
-    {
-        Ok(Ok(inspect)) => inspect,
-        Ok(Err(error)) => {
-            return render_error(
-                &state,
-                lang,
-                StatusCode::NOT_FOUND,
-                &i18n::t(lang, "err_container_not_found_title"),
-                &format!("{error:#}"),
-            )
-        }
-        Err(_) => {
-            return render_error(
-                &state,
-                lang,
-                StatusCode::GATEWAY_TIMEOUT,
-                &i18n::t(lang, "err_docker_timeout_title"),
-                &i18n::t(lang, "err_docker_timeout_body"),
-            )
-        }
-    };
+    let inspect =
+        match tokio::time::timeout(Duration::from_secs(8), docker::inspect(&docker, &id)).await {
+            Ok(Ok(inspect)) => inspect,
+            Ok(Err(error)) => {
+                return render_error(
+                    &state,
+                    lang,
+                    StatusCode::NOT_FOUND,
+                    &i18n::t(lang, "err_container_not_found_title"),
+                    &format!("{error:#}"),
+                );
+            }
+            Err(_) => {
+                return render_error(
+                    &state,
+                    lang,
+                    StatusCode::GATEWAY_TIMEOUT,
+                    &i18n::t(lang, "err_docker_timeout_title"),
+                    &i18n::t(lang, "err_docker_timeout_body"),
+                );
+            }
+        };
 
     let live = state.live.read().await.clone();
     let container_id = inspect.id.clone().unwrap_or_else(|| id.clone());
@@ -1924,7 +1930,8 @@ async fn container_page(
         .iter()
         .find(|container| container.id == container_id || container.name == name)
         .cloned();
-    let live_container = cached.unwrap_or_else(|| fallback_container(&inspect, &name, &container_id));
+    let live_container =
+        cached.unwrap_or_else(|| fallback_container(&inspect, &name, &container_id));
     let container = container_view(&live_container, lang);
     let info = inspect_view(&inspect, &name, &container_id, &live, lang);
 
@@ -1938,11 +1945,7 @@ async fn container_page(
         .iter()
         .map(|row| (row.ts, row.mem_used as f64))
         .collect();
-    let mem_limit = history
-        .iter()
-        .map(|row| row.mem_limit)
-        .max()
-        .unwrap_or(0);
+    let mem_limit = history.iter().map(|row| row.mem_limit).max().unwrap_or(0);
 
     let logs = match tokio::time::timeout(
         Duration::from_secs(8),
@@ -2021,10 +2024,7 @@ async fn images_page(
     images.sort_by(|a, b| b.created.cmp(&a.created));
     let total_size: i64 = images.iter().map(|image| image.size.max(0)).sum();
     let dangling = images.iter().filter(|image| is_dangling(image)).count();
-    let image_views: Vec<Value> = images
-        .iter()
-        .map(|image| image_view(image, lang))
-        .collect();
+    let image_views: Vec<Value> = images.iter().map(|image| image_view(image, lang)).collect();
 
     let context = json!({
         "images": image_views,
@@ -2088,7 +2088,7 @@ async fn image_page(
                 StatusCode::NOT_FOUND,
                 &i18n::t(lang, "err_image_not_found_title"),
                 &format!("{error:#}"),
-            )
+            );
         }
         Err(_) => {
             return render_error(
@@ -2097,7 +2097,7 @@ async fn image_page(
                 StatusCode::GATEWAY_TIMEOUT,
                 &i18n::t(lang, "err_docker_timeout_title"),
                 &i18n::t(lang, "err_docker_timeout_body"),
-            )
+            );
         }
     };
 
@@ -2148,11 +2148,7 @@ async fn image_pull(
         );
     }
     let Some(docker) = state.docker.clone() else {
-        return redirect_msg(
-            "/images",
-            "error",
-            &i18n::t(lang, "msg_docker_unavailable"),
-        );
+        return redirect_msg("/images", "error", &i18n::t(lang, "msg_docker_unavailable"));
     };
 
     match tokio::time::timeout(
@@ -2187,11 +2183,7 @@ async fn image_pull(
         }
         Err(_) => {
             warn!(target: "workamon::image", "penarikan image {reference} melewati batas waktu");
-            redirect_msg(
-                "/images",
-                "error",
-                &i18n::t(lang, "msg_image_pull_timeout"),
-            )
+            redirect_msg("/images", "error", &i18n::t(lang, "msg_image_pull_timeout"))
         }
     }
 }
@@ -2211,11 +2203,7 @@ async fn image_remove(
         );
     }
     let Some(docker) = state.docker.clone() else {
-        return redirect_msg(
-            "/images",
-            "error",
-            &i18n::t(lang, "msg_docker_unavailable"),
-        );
+        return redirect_msg("/images", "error", &i18n::t(lang, "msg_docker_unavailable"));
     };
     let force = form.force.as_deref() == Some("yes");
 
@@ -2270,18 +2258,10 @@ async fn image_prune(
 ) -> Response {
     let lang = Lang::from_headers(&headers);
     if form.confirm.as_deref() != Some("yes") {
-        return redirect_msg(
-            "/images",
-            "error",
-            &i18n::t(lang, "msg_confirm_invalid"),
-        );
+        return redirect_msg("/images", "error", &i18n::t(lang, "msg_confirm_invalid"));
     }
     let Some(docker) = state.docker.clone() else {
-        return redirect_msg(
-            "/images",
-            "error",
-            &i18n::t(lang, "msg_docker_unavailable"),
-        );
+        return redirect_msg("/images", "error", &i18n::t(lang, "msg_docker_unavailable"));
     };
 
     match tokio::time::timeout(Duration::from_secs(120), docker::prune(&docker, "images")).await {
@@ -2384,7 +2364,9 @@ fn image_detail_view(
 ) -> Value {
     let tags: Vec<String> = inspect.repo_tags.clone().unwrap_or_default();
     let config = inspect.config.as_ref();
-    let env: Vec<String> = config.and_then(|config| config.env.clone()).unwrap_or_default();
+    let env: Vec<String> = config
+        .and_then(|config| config.env.clone())
+        .unwrap_or_default();
     let entrypoint = config
         .and_then(|config| config.entrypoint.clone())
         .unwrap_or_default()
@@ -2660,7 +2642,12 @@ async fn logs_page(
     };
     let (mut rows, total) = state
         .db
-        .logs(level_filter, Some(search.as_str()), requested_page, per_page)
+        .logs(
+            level_filter,
+            Some(search.as_str()),
+            requested_page,
+            per_page,
+        )
         .unwrap_or_default();
     let total_pages = (((total.max(0) as usize) + per_page - 1) / per_page).max(1);
     let page = requested_page.min(total_pages);
@@ -2835,7 +2822,11 @@ async fn container_action(
         };
     }
 
-    match tokio::time::timeout(Duration::from_secs(45), docker::action(&docker, &id, &action)).await
+    match tokio::time::timeout(
+        Duration::from_secs(45),
+        docker::action(&docker, &id, &action),
+    )
+    .await
     {
         Ok(Ok(())) => {
             info!(
@@ -3041,11 +3032,7 @@ async fn db_action(
         "vacuum" => match state.db.vacuum() {
             Ok(()) => {
                 info!(target: "workamon::maintenance", "VACUUM database selesai");
-                redirect_msg(
-                    "/maintenance",
-                    "ok",
-                    &i18n::t(lang, "msg_db_vacuum_ok"),
-                )
+                redirect_msg("/maintenance", "ok", &i18n::t(lang, "msg_db_vacuum_ok"))
             }
             Err(error) => {
                 warn!(target: "workamon::maintenance", "VACUUM gagal: {error:#}");
@@ -3078,10 +3065,7 @@ async fn db_action(
                         &i18n::tf(
                             lang,
                             "msg_db_logs_cleanup_ok",
-                            &[
-                                ("deleted", deleted.to_string()),
-                                ("days", days.to_string()),
-                            ],
+                            &[("deleted", deleted.to_string()), ("days", days.to_string())],
                         ),
                     )
                 }
@@ -3240,10 +3224,7 @@ async fn api_metrics_live(
     if history.is_empty() {
         history = state.db.recent_system(500).unwrap_or_default();
     }
-    let history: Vec<SystemSample> = history
-        .into_iter()
-        .filter(|row| row.ts >= since)
-        .collect();
+    let history: Vec<SystemSample> = history.into_iter().filter(|row| row.ts >= since).collect();
 
     let cpu_avg = average(history.iter().map(|row| row.cpu_pct)).unwrap_or(0.0);
     let cpu_max = history
@@ -3304,11 +3285,7 @@ async fn api_metrics_live(
     }))
 }
 
-
-async fn api_container_stats(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Response {
+async fn api_container_stats(State(state): State<AppState>, Path(id): Path<String>) -> Response {
     let live = state.live.read().await;
     let Some(container) = live
         .containers
@@ -3390,10 +3367,7 @@ async fn api_apps_live(State(state): State<AppState>, headers: HeaderMap) -> Jso
     }))
 }
 
-async fn api_network_live(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Json<Value> {
+async fn api_network_live(State(state): State<AppState>, headers: HeaderMap) -> Json<Value> {
     let lang = Lang::from_headers(&headers);
     let live = state.live.read().await;
     let snapshot = live.network.clone().unwrap_or_default();
@@ -3642,7 +3616,10 @@ fn cloudflare_views(
     let mut rows = Vec::new();
     for service in services.iter().filter(|service| {
         service.unit.to_ascii_lowercase().contains("cloudflared")
-            || service.description.to_ascii_lowercase().contains("cloudflare")
+            || service
+                .description
+                .to_ascii_lowercase()
+                .contains("cloudflare")
     }) {
         let (cpu_text, mem_text, net_text, _) = service_metrics(service);
         rows.push(json!({
@@ -4017,11 +3994,9 @@ fn inspect_view(
 
 fn fmt_docker_date(value: &Option<String>) -> String {
     match value {
-        Some(raw) if !raw.is_empty() && !raw.starts_with("0001") => raw
-            .replace('T', " ")
-            .chars()
-            .take(19)
-            .collect(),
+        Some(raw) if !raw.is_empty() && !raw.starts_with("0001") => {
+            raw.replace('T', " ").chars().take(19).collect()
+        }
         _ => "—".into(),
     }
 }
@@ -4166,7 +4141,10 @@ mod tests {
             split_command("/bin/sh -c \"sleep 3600\""),
             vec!["/bin/sh", "-c", "sleep 3600"]
         );
-        assert_eq!(split_command("echo 'hello world'"), vec!["echo", "hello world"]);
+        assert_eq!(
+            split_command("echo 'hello world'"),
+            vec!["echo", "hello world"]
+        );
     }
 
     #[test]

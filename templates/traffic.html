@@ -51,9 +51,9 @@
       </tbody>
     </table>
   </div>
-<p class="hint">{{ t.traffic_visits_hint }}</p>
 {% for app in apps %}
-<h3>{{ app.name }} <span class="mono-sub">{{ app.hostname }}</span></h3>
+<section class="traffic-app">
+<div class="panel-head"><div><h2>{{ app.name }}</h2><p class="panel-sub mono-sub">{{ app.hostname }}</p></div></div>
 <div class="stat-grid">
   <div class="stat"><div class="stat-label">{{ t.traffic_visits }}</div><div class="stat-value">{{ app.visits }}</div></div>
   <div class="stat"><div class="stat-label">{{ t.traffic_requests }}</div><div class="stat-value">{{ app.requests }}</div></div>
@@ -61,14 +61,25 @@
   <div class="stat"><div class="stat-label">{{ t.traffic_cache_hit_rate }}</div><div class="stat-value">{{ app.cache_hit_rate }}</div></div>
 </div>
 <figure class="traffic-chart"><figcaption class="chart-caption">{{ t.traffic_requests }} · {{ t.traffic_bucket }} {{ bucket_label }}</figcaption>{{ app.chart|safe }}</figure>
-<h3>{{ t.traffic_visitors }}</h3>
+<h3 class="traffic-visitors-title">{{ t.traffic_visitors }}</h3>
 {% if app.clients_available %}
 {% if app.clients_partial %}<p class="notice notice-warn">{{ t.traffic_clients_partial }}</p>{% endif %}
-<div class="table-wrap traffic-clients"><table class="table">
-  <thead><tr><th>IP</th><th>{{ t.traffic_location }}</th><th class="right">{{ t.traffic_requests }}</th></tr></thead>
-  <tbody>{% for client in app.clients %}<tr><td class="mono-sub">{{ client.dimensions.ip or '—' }}</td><td>{{ client.dimensions.country or t.traffic_location_unknown }}</td><td class="right">{{ client.count }}</td></tr>{% else %}<tr><td colspan="3">{{ t.traffic_no_visitors }}</td></tr>{% endfor %}</tbody>
+<div class="table-wrap traffic-clients"><table class="table table-compact">
+  <thead><tr><th>IP</th><th>{{ t.traffic_country }}</th><th>{{ t.traffic_region }}</th><th>{{ t.traffic_city }}</th><th>{{ t.traffic_coordinates }}</th><th>{{ t.traffic_isp }}</th><th>{{ t.traffic_asn }}</th><th>{{ t.traffic_postal }}</th><th>{{ t.traffic_timezone }}</th><th>{{ t.traffic_device }}</th><th>{{ t.traffic_browser }}</th><th>{{ t.traffic_os }}</th><th>{{ t.traffic_referer }}</th><th>{{ t.traffic_edge_location }}</th><th>{{ t.traffic_protocol }}</th><th class="right">{{ t.traffic_requests }}</th></tr></thead>
+  <tbody>{% for client in app.clients %}<tr>
+    <td class="mono-sub">{{ client.dimensions.ip or '—' }}</td>
+    <td>{{ client.dimensions.country or client.dimensions.country_code or t.traffic_location_unknown }}</td>
+    <td>{{ client.dimensions.region or '—' }}</td><td>{{ client.dimensions.city or '—' }}</td>
+    <td class="mono-sub">{% if client.dimensions.latitude is not none and client.dimensions.longitude is not none %}{{ client.dimensions.latitude }}, {{ client.dimensions.longitude }}{% if client.dimensions.accuracy_radius %} ±{{ client.dimensions.accuracy_radius }} km{% endif %}{% else %}—{% endif %}</td>
+    <td>{{ client.dimensions.isp or client.dimensions.organization or '—' }}</td>
+    <td>{% if client.dimensions.asn %}AS{{ client.dimensions.asn }}{% if client.dimensions.organization %} · {{ client.dimensions.organization }}{% endif %}{% else %}{{ client.dimensions.organization or '—' }}{% endif %}</td>
+    <td>{{ client.dimensions.postal_code or '—' }}</td><td>{{ client.dimensions.timezone or '—' }}</td>
+    <td class="right">{{ client.count }}</td>
+  </tr>{% else %}<tr><td colspan="16">{{ t.traffic_no_visitors }}</td></tr>{% endfor %}</tbody>
 </table></div>
 {% else %}<p class="notice notice-warn">{{ t.traffic_clients_unavailable }}</p>{% endif %}
+<p class="hint">{{ t.traffic_visits_hint }}</p>
+</section>
 {% endfor %}
 {% endif %}
 </section>
@@ -112,18 +123,20 @@
   </div>
   <p class="hint">{{ t.traffic_log_hint }}</p>
   {% for app in local_apps %}{% if app.data %}
-  <h3>{{ app.name }} <span class="mono-sub">{{ app.hostname }}</span></h3>
+  <section class="traffic-app">
+  <div class="panel-head"><div><h2>{{ app.name }}</h2><p class="panel-sub mono-sub">{{ app.hostname }}</p></div></div>
   <div class="stat-grid">
     <div class="stat"><div class="stat-label">{{ t.traffic_unique_ips }}</div><div class="stat-value">{{ app.data.visitors }}</div></div>
     <div class="stat"><div class="stat-label">{{ t.traffic_requests }}</div><div class="stat-value">{{ app.data.requests }}</div></div>
     <div class="stat"><div class="stat-label">{{ t.traffic_bandwidth }}</div><div class="stat-value">{{ app.data.bandwidth }}</div></div>
   </div>
   <figure class="traffic-chart"><figcaption class="chart-caption">{{ t.traffic_requests }} · {{ t.traffic_bucket }} {{ bucket_label }}</figcaption>{{ app.chart|safe }}</figure>
-  <h3>{{ t.traffic_visitors }}</h3>
-  <div class="table-wrap traffic-clients"><table class="table">
-    <thead><tr><th>IP</th><th>{{ t.traffic_location }}</th><th class="right">{{ t.traffic_requests }}</th><th class="right">{{ t.traffic_bandwidth }}</th></tr></thead>
-    <tbody>{% for client in app.data.clients %}<tr><td class="mono-sub">{{ client.ip }}</td><td>{{ t.traffic_location_unknown }}</td><td class="right">{{ client.requests }}</td><td class="right">{{ client.bandwidth }}</td></tr>{% else %}<tr><td colspan="4">{{ t.traffic_no_visitors }}</td></tr>{% endfor %}</tbody>
+  <h3 class="traffic-visitors-title">{{ t.traffic_visitors }}</h3>
+  <div class="table-wrap traffic-clients"><table class="table table-compact">
+    <thead><tr><th>IP</th><th>{{ t.traffic_country }}</th><th>{{ t.traffic_region }}</th><th>{{ t.traffic_city }}</th><th>{{ t.traffic_coordinates }}</th><th>{{ t.traffic_isp }}</th><th>{{ t.traffic_asn }}</th><th>{{ t.traffic_postal }}</th><th>{{ t.traffic_timezone }}</th><th class="right">{{ t.traffic_requests }}</th><th class="right">{{ t.traffic_bandwidth }}</th></tr></thead>
+    <tbody>{% for client in app.data.clients %}<tr><td class="mono-sub">{{ client.ip }}</td><td>{{ client.geo.country or client.geo.country_code or t.traffic_location_unknown }}</td><td>{{ client.geo.region or '—' }}</td><td>{{ client.geo.city or '—' }}</td><td class="mono-sub">{% if client.geo.latitude is not none and client.geo.longitude is not none %}{{ client.geo.latitude }}, {{ client.geo.longitude }}{% if client.geo.accuracy_radius %} ±{{ client.geo.accuracy_radius }} km{% endif %}{% else %}—{% endif %}</td><td>{{ client.geo.isp or client.geo.organization or '—' }}</td><td>{% if client.geo.asn %}AS{{ client.geo.asn }}{% if client.geo.organization %} · {{ client.geo.organization }}{% endif %}{% else %}{{ client.geo.organization or '—' }}{% endif %}</td><td>{{ client.geo.postal_code or '—' }}</td><td>{{ client.geo.timezone or '—' }}</td><td class="right">{{ client.requests }}</td><td class="right">{{ client.bandwidth }}</td></tr>{% else %}<tr><td colspan="11">{{ t.traffic_no_visitors }}</td></tr>{% endfor %}</tbody>
   </table></div>
+  </section>
   {% endif %}{% endfor %}
   {% else %}
   <p class="hint">{{ t.traffic_log_setup }}</p>

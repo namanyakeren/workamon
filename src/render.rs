@@ -14,10 +14,22 @@ impl Renderer {
         let mut env = Environment::new();
         env.add_template("base.html", include_str!("../templates/base.html"))?;
         env.add_template("login.html", include_str!("../templates/login.html"))?;
-        env.add_template("dashboard.html", include_str!("../templates/dashboard.html"))?;
-        env.add_template("containers.html", include_str!("../templates/containers.html"))?;
-        env.add_template("container.html", include_str!("../templates/container.html"))?;
-        env.add_template("container_new.html", include_str!("../templates/container_new.html"))?;
+        env.add_template(
+            "dashboard.html",
+            include_str!("../templates/dashboard.html"),
+        )?;
+        env.add_template(
+            "containers.html",
+            include_str!("../templates/containers.html"),
+        )?;
+        env.add_template(
+            "container.html",
+            include_str!("../templates/container.html"),
+        )?;
+        env.add_template(
+            "container_new.html",
+            include_str!("../templates/container_new.html"),
+        )?;
         env.add_template("images.html", include_str!("../templates/images.html"))?;
         env.add_template("image.html", include_str!("../templates/image.html"))?;
         env.add_template("apps.html", include_str!("../templates/apps.html"))?;
@@ -29,7 +41,10 @@ impl Renderer {
         env.add_template("terminal.html", include_str!("../templates/terminal.html"))?;
         env.add_template("metrics.html", include_str!("../templates/metrics.html"))?;
         env.add_template("logs.html", include_str!("../templates/logs.html"))?;
-        env.add_template("maintenance.html", include_str!("../templates/maintenance.html"))?;
+        env.add_template(
+            "maintenance.html",
+            include_str!("../templates/maintenance.html"),
+        )?;
         env.add_template("error.html", include_str!("../templates/error.html"))?;
         Ok(Self { env })
     }
@@ -408,11 +423,19 @@ mod tests {
         context["apps"] = json!([{
             "name": "Blog", "hostname": "blog.example.com", "requests": 2,
             "visits": 1, "bandwidth": "200 B", "clients_available": true,
-            "clients": [{"count": 2, "dimensions": {"ip": "192.0.2.1", "country": "ID"}}],
+            "clients": [{"count": 2, "dimensions": {"ip": "192.0.2.1", "country": "ID", "asn": 64500, "organization": "Example ASN", "latitude": -6.2, "longitude": 106.8, "city": "Jakarta", "region": "Jakarta"}}],
             "chart": "<svg class=\"chart\"></svg>"
         }]);
         let html = renderer.render("traffic.html", &context).unwrap();
-        for text in ["range=1h", "range=24h", "range=7d", "range=30d", "192.0.2.1", "ID", "<svg"] {
+        for text in [
+            "range=1h",
+            "range=24h",
+            "range=7d",
+            "range=30d",
+            "192.0.2.1",
+            "ID",
+            "<svg",
+        ] {
             assert!(html.contains(text), "missing {text}");
         }
     }

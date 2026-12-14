@@ -1,6 +1,6 @@
 # WORKA MON
 
-Versi 0.4.0. Panel server rumah untuk Raspberry Pi dan mesin Linux kecil. Satu
+Versi 0.6.0. Panel server rumah untuk Raspberry Pi dan mesin Linux kecil. Satu
 halaman untuk melihat CPU, RAM, penyimpanan host, container Docker, service
 systemd, paket terpasang, jaringan, dan Cloudflare Tunnel. Workamon juga bisa
 memasang aplikasi dari katalog paket Debian, mengelola service, dan membuka
@@ -190,7 +190,7 @@ WORKAMON_CLOUDFLARE_APPS='Blog=blog.example.com|/host/var/log/apache2/blog-acces
 - Kartu ringkasan dan grafik request tersedia per aplikasi dan sumber. Grafik
   memakai interval menit untuk 1 jam, jam untuk 24 jam dan 7 hari, serta hari
   untuk 30 hari. Bucket pertama dan terakhir bisa mencakup sebagian interval.
-- Rincian pengunjung Cloudflare menampilkan IP, kode negara/wilayah, dan request.
+- Rincian pengunjung Cloudflare menampilkan IP, negara, ASN/organisasi, dan request.
   Akses dimensi IP mengikuti izin token dan paket Cloudflare. Jika tidak tersedia,
   halaman tetap menampilkan agregat dan pesan pada rincian pengunjung. Daftar
   dibatasi 1.000 grup IP/negara/hostname teratas untuk seluruh aplikasi.
@@ -204,9 +204,15 @@ WORKAMON_CLOUDFLARE_APPS='Blog=blog.example.com|/host/var/log/apache2/blog-acces
   klien unik yang tercatat. Jika proxy mencatat IP Cloudflare, jumlah IP unik
   mencerminkan alamat Cloudflare itu. Workamon membaca hingga 16 MiB terakhir
   dari file aktif. Rotasi log membatasi riwayat yang terlihat.
-- Daftar pengunjung lokal menampilkan IP, request, dan bandwidth per IP. Format
-  `combined` tidak menyimpan geolokasi sehingga kolom lokasi ditandai tidak
-  tersedia. Lokasi Cloudflare tersedia sebagai kode negara/wilayah.
+- Daftar pengunjung kedua sumber diperkaya otomatis melalui API GeoIP publik,
+  tanpa konfigurasi database atau variabel `.env` tambahan. Workamon meminta
+  negara, wilayah, kota, perkiraan koordinat, kode pos, zona waktu, ISP, dan
+  organisasi jaringan untuk IP publik; hasil disimpan di cache memori selama
+  proses berjalan. IP privat tidak dikirim ke layanan tersebut. Layanan dapat
+  membatasi request atau tidak tersedia, sehingga rincian lokasi bisa kosong.
+  GeoIP berbasis perkiraan dan tidak mengidentifikasi alamat rumah secara tepat.
+  Format `combined` lokal tetap hanya merekam IP, request, byte, dan status;
+  detail lokasi didapat dari API GeoIP.
 
 ## Penyimpanan dan retensi
 
